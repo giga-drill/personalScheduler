@@ -156,11 +156,14 @@ function formatSnapshot(session, task, date) {
   const latestAssistant = compact(session.progress?.latest_assistant_final, 320);
   const latest = latestMessage(session);
   const latestUserLooksSubstantive = latest?.kind === "user" && compact(latest.text, 320).length >= 40;
+  const statusSummary = compact(session.progress?.status_summary, 360);
   const currentProgress =
-    latestUserLooksSubstantive
+    statusSummary ||
+    (latestUserLooksSubstantive
       ? `最新请求: ${compact(latest.text, 320)}`
-      : latestAssistant || latestUser || "已采集到目标日期内的 Codex 会话活动。";
-  const nextStep = `回到「${task.title}」时，先查看本条状态记录对应的 Codex 会话，再决定下一步。`;
+      : latestAssistant || latestUser || "已采集到目标日期内的 Codex 会话活动。");
+  const nextStep =
+    compact(session.progress?.resume_hint, 260) || `回到「${task.title}」时，先查看本条状态记录对应的 Codex 会话，再决定下一步。`;
   const time = new Intl.DateTimeFormat("zh-CN", {
     timeZone: "Asia/Shanghai",
     hour: "2-digit",
