@@ -1,0 +1,285 @@
+import { useMemo, useState } from "react";
+import {
+  AlertCircle,
+  CalendarDays,
+  CheckCircle2,
+  CircleDashed,
+  ClipboardList,
+  Compass,
+  ExternalLink,
+  FolderKanban,
+  Layers3,
+  Map,
+  PauseCircle,
+  Sparkles,
+} from "lucide-react";
+import { getDefaultWeekId, weekPlans } from "./planData";
+import type { GroupedTask, MainlineDefinition, MainlineId, TaskItem } from "./types";
+
+const MAINLINES: Record<MainlineId, MainlineDefinition> = {
+  "ai-execution": {
+    id: "ai-execution",
+    title: "AI 实现想法 / 项目执行",
+    subtitle: "个人项目、ToB 交付、产品探索",
+    marker: "AI",
+  },
+  "media-growth": {
+    id: "media-growth",
+    title: "自媒体展示 / 影响力增长",
+    subtitle: "把项目过程转成内容资产",
+    marker: "内容",
+  },
+  unclassified: {
+    id: "unclassified",
+    title: "待归类",
+    subtitle: "等待挂回长期主线",
+    marker: "待定",
+  },
+};
+
+const statusMeta = {
+  待开始: { className: "status-idle", icon: CircleDashed },
+  待讨论: { className: "status-discuss", icon: Compass },
+  待部署: { className: "status-deploy", icon: ExternalLink },
+  进行中: { className: "status-active", icon: PauseCircle },
+  卡住了: { className: "status-blocked", icon: AlertCircle },
+  已完成: { className: "status-done", icon: CheckCircle2 },
+} as const;
+
+function classifyMainline(task: TaskItem): MainlineId {
+  const source = `${task.mainline} ${task.project} ${task.title}`;
+
+  if (source.includes("自媒体")) {
+    return "media-growth";
+  }
+
+  if (
+    source.includes("AI 实现想法") ||
+    source.includes("个人项目") ||
+    source.includes("个人 AI 项目") ||
+    source.includes("ToB")
+  ) {
+    return "ai-execution";
+  }
+
+  return "unclassified";
+}
+
+function getTaskTags(task: TaskItem): string[] {
+  const tags = new Set<string>();
+
+  if (task.mainline.includes("ToB")) {
+    tags.add("ToB");
+  }
+
+  if (task.mainline.includes("个人项目") || task.mainline.includes("个人 AI 项目")) {
+    tags.add("个人 AI 项目");
+  }
+
+  if (task.mainline.includes("自媒体") || task.displayValue) {
+    tags.add("可展示");
+  }
+
+  if (task.project && task.project !== "未关联项目") {
+    tags.add(task.project);
+  }
+
+  return Array.from(tags);
+}
+
+function groupTasks(tasks: TaskItem[]): GroupedTask[] {
+  const groups = Object.values(MAINLINES).map((mainline) => ({
+    mainline,
+    tasks: tasks.filter((task) => classifyMainline(task) === mainline.id),
+  }));
+
+  return groups.filter((group) => group.tasks.length > 0 || group.mainline.id !== "unclassified");
+}
+
+function StatusBadge({ status }: { status: string }) {
+  const meta = statusMeta[status as keyof typeof statusMeta] ?? {
+    className: "status-unknown",
+    icon: CircleDashed,
+  };
+  const Icon = meta.icon;
+
+  return (
+    <span className={`status-badge ${meta.className}`}>
+      <Icon size={14} aria-hidden="true" />
+      {status}
+    </span>
+  );
+}
+
+function App() {
+  const [selectedWeekId, setSelectedWeekId] = useState(getDefaultWeekId(weekPlans));
+  const selectedWeek = weekPlans.find((plan) => plan.id === selectedWeekId) ?? weekPlans.at(-1);
+  const groupedTasks = useMemo(() => groupTasks(selectedWeek?.tasks ?? []), [selectedWeek]);
+  const latestSnapshots = selectedWeek?.snapshots.slice(-3).reverse() ?? [];
+
+  if (!selectedWeek) {
+    return (
+      <main className="empty-app">
+        <FolderKanban size={32} aria-hidden="true" />
+        <h1>Personal Scheduler</h1>
+        <p>还没有找到 `plans/YYYY-Www.md` 周计划文件。</p>
+      </main>
+    );
+  }
+
+  const activeNextSteps = selectedWeek.tasks.filter((task) => task.nextStep && task.nextStep !== "待补充");
+
+  return (
+    <main className="app-shell">
+      <header className="topbar">
+        <div className="identity">
+          <div className="app-mark" aria-hidden="true">
+            <Map size={22} />
+          </div>
+          <div>
+            <p className="eyebrow">进程状态仪表盘</p>
+            <h1>Personal Scheduler</h1>
+          </div>
+        </div>
+
+        <label className="week-switcher">
+          <CalendarDays size={17} aria-hidden="true" />
+          <span>周视图</span>
+          <select value={selectedWeek.id} onChange={(event) => setSelectedWeekId(event.target.value)}>
+            {weekPlans.map((plan) => (
+              <option key={plan.id} value={plan.id}>
+                {plan.id}
+              </option>
+            ))}
+          </select>
+        </label>
+      </header>
+
+      <section className="week-summary" aria-label="本周概览">
+        <div className="summary-copy">
+          <p className="eyebrow">当前周</p>
+          <h2>{selectedWeek.id}</h2>
+          <p>{selectedWeek.timeRange}</p>
+        </div>
+
+        <div className="metric-grid">
+          <div className="metric-card">
+            <ClipboardList size={18} aria-hidden="true" />
+            <span>本周事项</span>
+            <strong>{selectedWeek.tasks.length}</strong>
+          </div>
+          <div className="metric-card">
+            <Layers3 size={18} aria-hidden="true" />
+            <span>主线分组</span>
+            <strong>{groupedTasks.filter((group) => group.tasks.length > 0).length}</strong>
+          </div>
+          <div className="metric-card">
+            <Sparkles size={18} aria-hidden="true" />
+            <span>状态记录</span>
+            <strong>{selectedWeek.snapshots.length}</strong>
+          </div>
+        </div>
+      </section>
+
+      <div className="dashboard-grid">
+        <section className="mainline-map" aria-labelledby="mainline-map-title">
+          <div className="section-heading">
+            <div>
+              <p className="eyebrow">主线地图</p>
+              <h2 id="mainline-map-title">当前进程分布</h2>
+            </div>
+            <span className="quiet-pill">{selectedWeek.tasks.length} 个事项</span>
+          </div>
+
+          <div className="mainline-list">
+            {groupedTasks.map((group) => (
+              <section key={group.mainline.id} className={`mainline-section ${group.mainline.id}`}>
+                <div className="mainline-header">
+                  <span className="mainline-marker">{group.mainline.marker}</span>
+                  <div>
+                    <h3>{group.mainline.title}</h3>
+                    <p>{group.mainline.subtitle}</p>
+                  </div>
+                  <strong>{group.tasks.length}</strong>
+                </div>
+
+                {group.tasks.length > 0 ? (
+                  <div className="task-stack">
+                    {group.tasks.map((task) => (
+                      <article key={task.id} className="task-card">
+                        <div className="task-card-head">
+                          <h4>{task.title}</h4>
+                          <StatusBadge status={task.status} />
+                        </div>
+                        <div className="tag-row">
+                          {getTaskTags(task).map((tag) => (
+                            <span key={tag} className="tag-chip">
+                              {tag}
+                            </span>
+                          ))}
+                        </div>
+                        <p className="next-step">
+                          <span>下一步</span>
+                          {task.nextStep}
+                        </p>
+                      </article>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="inline-empty">本周暂无归入这条主线的事项。</p>
+                )}
+              </section>
+            ))}
+          </div>
+        </section>
+
+        <aside className="side-rail" aria-label="本周待办和状态">
+          <section className="rail-panel">
+            <div className="section-heading compact">
+              <div>
+                <p className="eyebrow">当前待办</p>
+                <h2>下一步清单</h2>
+              </div>
+            </div>
+            <ol className="next-list">
+              {activeNextSteps.map((task) => (
+                <li key={task.id}>
+                  <span>{task.project}</span>
+                  <p>{task.nextStep}</p>
+                </li>
+              ))}
+            </ol>
+          </section>
+
+          <section className="rail-panel">
+            <div className="section-heading compact">
+              <div>
+                <p className="eyebrow">状态恢复</p>
+                <h2>最新状态记录</h2>
+              </div>
+            </div>
+
+            {latestSnapshots.length > 0 ? (
+              <div className="snapshot-list">
+                {latestSnapshots.map((snapshot) => (
+                  <article key={snapshot.id} className="snapshot-item">
+                    <h3>{snapshot.relatedItem}</h3>
+                    <p>{snapshot.currentProgress || snapshot.recoveryHint || snapshot.nextStep}</p>
+                  </article>
+                ))}
+              </div>
+            ) : (
+              <div className="empty-state">
+                <PauseCircle size={24} aria-hidden="true" />
+                <h3>暂无状态记录</h3>
+                <p>等待下一次保存现场。</p>
+              </div>
+            )}
+          </section>
+        </aside>
+      </div>
+    </main>
+  );
+}
+
+export default App;

@@ -1,19 +1,40 @@
-# dailySchedule 产品设计文档
+# Personal Scheduler 产品设计文档
 
 最后更新: 2026-05-06
 
 ## 产品定位
 
-dailySchedule 是一个用于规划、记录和总结个人进程的工具。
+Personal Scheduler 是一个用于规划、记录和总结个人进程的工具。
 
-它不是普通的职场任务管理工具。传统任务工具通常假设任务来自外部安排，用户只需要接收、拆解、执行和汇报。dailySchedule 的核心假设不同: 用户自己有长线规划，工具要帮助用户把每天出现的事项放回长期主线里，避免行动变成一堆互不关联的散点。
+它不是普通的职场任务管理工具。传统任务工具通常假设任务来自外部安排，用户只需要接收、拆解、执行和汇报。Personal Scheduler 的核心假设不同: 用户自己有长线规划，工具要帮助用户把每天出现的事项放回长期主线里，避免行动变成一堆互不关联的散点。
 
 这个工具要回答两个基本问题:
 
 1. 要做什么
 2. 做到了什么状态
 
-定期总结不是独立的核心输入，而是从「做到了什么状态」里生成的附加产物。
+定期总结不是独立的核心输入，而是从「做到了什么状态」和自动采集到的进展证据里生成的附加产物。
+
+## 功能模块关系
+
+Personal Scheduler 是上层产品，下面包含四类能力:
+
+- 主线计划: 记录「要做什么」，并把事项挂回长期主线
+- 状态保存: 记录「做到了什么状态」，帮助之后快速恢复上下文
+- Progress Collector: 从本地 Codex 会话日志里采集当天或本周的实际进展证据
+- Daily Summary: 基于采集结果和状态记录生成当日进展总结
+
+Collector 和 Daily Summary 都是 Personal Scheduler 的子功能。工程实现上，它们应该保持清楚边界: Collector 只负责事实采集，Daily Summary 只负责总结，状态保存只负责写入可恢复的进程状态。
+
+推荐调用关系:
+
+```text
+Codex session logs
+  -> Progress Collector
+  -> 状态保存 / Daily Summary / 周总结 / 自媒体素材提取
+```
+
+不要让 Daily Summary 成为 Collector 的宿主。Collector 应该作为更底层的公共能力，被 Daily Summary 和 Personal Scheduler 的状态保存流程共同复用。
 
 ## 核心原则
 
@@ -91,10 +112,10 @@ dailySchedule 是一个用于规划、记录和总结个人进程的工具。
 示例:
 
 ```text
-事项: 做出 dailySchedule 的前端界面
+事项: 做出 Personal Scheduler 的前端界面
 类型: 要做什么
 所属主线: AI 实现想法 / 个人项目
-关联项目: dailySchedule
+关联项目: Personal Scheduler
 当前状态: 待开始
 下一步: 设计并实现第一版前端界面
 ```
@@ -118,7 +139,7 @@ dailySchedule 是一个用于规划、记录和总结个人进程的工具。
 示例:
 
 ```text
-事项: dailySchedule 产品设计
+事项: Personal Scheduler 产品设计
 类型: 做到了什么状态
 当前进展: 已确定核心功能只有两个: 要做什么，以及做到了什么状态
 已确定什么: 定期总结是附加产物，不是核心输入
@@ -193,10 +214,21 @@ dailySchedule 是一个用于规划、记录和总结个人进程的工具。
 
 定期总结不要求用户额外填写。它应该尽量复用「本周做到了什么状态」中的记录。
 
+## 历史资料迁移规则
+
+旧的 `myProgresses` 是 Personal Scheduler 的历史进展记录子集。迁移到本项目时，应作为归档资料保存，避免混入新的周计划主流程。
+
+当前迁移约定:
+
+- 归档目录: `archive/myProgresses/`
+- 保留旧 Markdown 内容和日期结构
+- 不迁移旧 `.git` 目录
+- 不删除原始 `/Users/mac/projs/claw/myProgresses`
+
 ## 当前已知事项
 
 截至 2026-05-06，本周已记录的个人 AI 项目事项:
 
-- 做出 dailySchedule 的前端界面
+- 做出 Personal Scheduler 的前端界面
 - 继续讨论 insights 里的碎片化付费机制游戏想法
 - 部署 fantasy persona 项目上线
