@@ -484,6 +484,26 @@ p {
   line-height: 1.5;
 }
 
+.daily-summary {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid #d8ddd9;
+  border-radius: 8px;
+  background: #f8faf7;
+}
+
+.daily-summary span {
+  color: #657177;
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+.daily-summary p {
+  color: #263238;
+  line-height: 1.5;
+}
+
 .empty-state {
   display: grid;
   min-height: 150px;
@@ -500,6 +520,10 @@ p {
 .empty-state h3 {
   color: #263238;
   font-size: 1rem;
+}
+
+.compact-empty {
+  min-height: 116px;
 }
 
 .empty-app {

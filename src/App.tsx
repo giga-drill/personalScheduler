@@ -118,6 +118,9 @@ function App() {
   const latestSnapshots = selectedWeek
     ? [...selectedWeek.snapshots].sort((left, right) => right.title.localeCompare(left.title)).slice(0, 3)
     : [];
+  const latestDailySummary = selectedWeek
+    ? [...selectedWeek.dailySummaries].sort((left, right) => right.date.localeCompare(left.date)).at(0)
+    : undefined;
 
   if (!selectedWeek) {
     return (
@@ -275,6 +278,28 @@ function App() {
                 <PauseCircle size={24} aria-hidden="true" />
                 <h3>暂无状态记录</h3>
                 <p>等待下一次保存现场。</p>
+              </div>
+            )}
+          </section>
+
+          <section className="rail-panel">
+            <div className="section-heading compact">
+              <div>
+                <p className="eyebrow">手动触发</p>
+                <h2>当日总结</h2>
+              </div>
+            </div>
+
+            {latestDailySummary ? (
+              <article className="daily-summary">
+                <span>{latestDailySummary.date}</span>
+                <p>{latestDailySummary.content || latestDailySummary.status}</p>
+              </article>
+            ) : (
+              <div className="empty-state compact-empty">
+                <PauseCircle size={20} aria-hidden="true" />
+                <h3>暂无当日总结</h3>
+                <p>手动触发后写入周文件。</p>
               </div>
             )}
           </section>

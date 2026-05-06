@@ -152,7 +152,7 @@ function latestMessage(session) {
 }
 
 function formatSnapshot(session, task, date) {
-  const importKey = `${date}:${session.id}`;
+  const statusKey = `${date}:${normalize(task.project || task.title)}`;
   const latestUser = compact(session.progress?.latest_user_request, 280);
   const latestAssistant = compact(session.progress?.latest_assistant_final, 320);
   const latest = latestMessage(session);
@@ -171,33 +171,116 @@ function formatSnapshot(session, task, date) {
     hour12: false,
   }).format(new Date(latestTime(session)));
 
-  return [
-    `### ${date} ${time} - ${task.project}`,
+  const markdown = [
+    `#### ${task.project}`,
     "",
     "- 类型: 做到了什么状态",
     `- 关联事项: ${task.title}`,
+    `- 更新时间: ${time}`,
     `- 当前进展: ${currentProgress}`,
     `- 下一步: ${nextStep}`,
     `- 状态恢复提示: 来源项目 ${session.project || basename(session.cwd || "")}，会话 ${session.id}，cwd=${session.cwd}`,
-    `- 原始输入: ${latestUser || "无可用用户输入摘要"}`,
     "- 采集来源: codex-progress-collector",
-    `- 采集键: ${importKey}`,
+    `- 状态键: ${statusKey}`,
+  ].join("\n");
+
+  return { project: task.project, statusKey, time, markdown };
+}
+
+function splitSection(markdown, heading) {
+  const start = markdown.indexOf(heading);
+  if (start === -1) return null;
+
+  const bodyStart = start + heading.length;
+  const nextSection = markdown.slice(bodyStart).search(/\n##\s+/);
+  const end = nextSection === -1 ? markdown.length : bodyStart + nextSection;
+
+  return {
+    prefix: markdown.slice(0, bodyStart),
+    body: markdown.slice(bodyStart, end),
+    suffix: markdown.slice(end),
+  };
+}
+
+function findDayRange(body, date) {
+  const heading = `\n\n### ${date}`;
+  let start = body.indexOf(heading);
+  let headingLength = heading.length;
+
+  if (start === -1 && body.trimStart().startsWith(`### ${date}`)) {
+    start = body.indexOf(`### ${date}`);
+    headingLength = `### ${date}`.length;
+  }
+
+  if (start === -1) return null;
+
+  const bodyStart = start + headingLength;
+  const nextDay = body.slice(bodyStart).search(/\n###\s+\d{4}-\d{2}-\d{2}/);
+  const end = nextDay === -1 ? body.length : bodyStart + nextDay;
+
+  return {
+    start,
+    bodyStart,
+    end,
+    dayBody: body.slice(bodyStart, end),
+  };
+}
+
+function defaultDailySummary() {
+  return [
+    "#### 当日总结",
+    "",
+    "- 生成方式: 手动触发",
+    "- 当前状态: 暂无总结",
+    "- 总结内容: 待生成",
   ].join("\n");
 }
 
-function insertSnapshots(markdown, snapshots) {
+function upsertSnapshotInDay(dayBody, snapshot) {
+  const heading = `#### ${snapshot.project}`;
+  const start = dayBody.indexOf(`\n\n${heading}`);
+  const normalizedStart = start === -1 && dayBody.trimStart().startsWith(heading) ? dayBody.indexOf(heading) : start;
+
+  if (normalizedStart !== -1) {
+    const blockStart = start === -1 ? normalizedStart : start + 2;
+    const nextBlock = dayBody.slice(blockStart + heading.length).search(/\n####\s+/);
+    const blockEnd = nextBlock === -1 ? dayBody.length : blockStart + heading.length + nextBlock;
+    const existingBlock = dayBody.slice(blockStart, blockEnd);
+    if (existingBlock.includes("codex-state-summarizer") && !snapshot.markdown.includes("codex-state-summarizer")) {
+      return dayBody;
+    }
+    return `${dayBody.slice(0, blockStart)}${snapshot.markdown}${dayBody.slice(blockEnd)}`;
+  }
+
+  const summaryStart = dayBody.indexOf("\n\n#### 当日总结");
+  if (summaryStart !== -1) {
+    return `${dayBody.slice(0, summaryStart).trimEnd()}\n\n${snapshot.markdown}${dayBody.slice(summaryStart)}`;
+  }
+
+  return `${dayBody.trimEnd()}\n\n${snapshot.markdown}\n\n${defaultDailySummary()}`;
+}
+
+function insertSnapshots(markdown, snapshots, date) {
   if (!snapshots.length) return markdown;
 
-  const replacement = snapshots.join("\n\n");
-  if (markdown.includes(`${statusHeading}\n\n暂无记录。`)) {
-    return markdown.replace(`${statusHeading}\n\n暂无记录。`, `${statusHeading}\n\n${replacement}`);
+  const section = splitSection(markdown, statusHeading);
+  if (!section) {
+    const dayBody = snapshots.map((snapshot) => snapshot.markdown).join("\n\n");
+    return `${markdown.trim()}\n\n${statusHeading}\n\n### ${date}\n\n${dayBody}\n\n${defaultDailySummary()}\n`;
   }
 
-  if (markdown.includes(statusHeading)) {
-    return markdown.replace(statusHeading, `${statusHeading}\n\n${replacement}`);
+  let body = section.body.replace(/\n\n暂无记录。\s*$/, "");
+  const dayRange = findDayRange(body, date);
+
+  if (!dayRange) {
+    const dayBody = `${snapshots.map((snapshot) => snapshot.markdown).join("\n\n")}\n\n${defaultDailySummary()}`;
+    body = `\n\n### ${date}\n\n${dayBody}${body.trim() ? `\n${body}` : ""}`;
+    return `${section.prefix}${body}${section.suffix}`;
   }
 
-  return `${markdown.trim()}\n\n${statusHeading}\n\n${replacement}\n`;
+  const nextDayBody = snapshots.reduce((current, snapshot) => upsertSnapshotInDay(current, snapshot), dayRange.dayBody);
+  body = `${body.slice(0, dayRange.bodyStart)}${nextDayBody}${body.slice(dayRange.end)}`;
+  return `${section.prefix}${body}${section.suffix}`;
 }
 
 function main() {
@@ -212,12 +295,18 @@ function main() {
   const markdown = readFileSync(planPath, "utf8");
   const tasks = parseTasks(markdown);
   const evidence = runCollector(args);
-  const existingKeys = new Set([...markdown.matchAll(/^- 采集键:\s*(.+)$/gm)].map((match) => match[1].trim()));
-  const matched = evidence.sessions
-    .map((session) => ({ session, task: matchTask(session, tasks) }))
-    .filter((item) => item.task)
-    .filter((item) => !existingKeys.has(`${args.date}:${item.session.id}`));
-  const snapshots = matched.map((item) => formatSnapshot(item.session, item.task, args.date));
+  const matched = evidence.sessions.map((session) => ({ session, task: matchTask(session, tasks) })).filter((item) => item.task);
+  const latestByProject = new Map();
+
+  for (const item of matched) {
+    const key = normalize(item.task.project || item.task.title);
+    const current = latestByProject.get(key);
+    if (!current || latestTime(item.session) > latestTime(current.session)) {
+      latestByProject.set(key, item);
+    }
+  }
+
+  const snapshots = Array.from(latestByProject.values()).map((item) => formatSnapshot(item.session, item.task, args.date));
 
   if (args.dryRun) {
     console.log(JSON.stringify({ planPath, matched: matched.length, snapshots }, null, 2));
@@ -229,8 +318,8 @@ function main() {
     return;
   }
 
-  writeFileSync(planPath, insertSnapshots(markdown, snapshots), "utf8");
-  console.log(`Imported ${snapshots.length} progress snapshot(s) into ${planPath}.`);
+  writeFileSync(planPath, insertSnapshots(markdown, snapshots, args.date), "utf8");
+  console.log(`Upserted ${snapshots.length} progress snapshot(s) into ${planPath}.`);
 }
 
 main();

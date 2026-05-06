@@ -1,4 +1,4 @@
-import type { StatusSnapshot, TaskItem, WeekPlan } from "./types";
+import type { DailySummary, StatusSnapshot, TaskItem, WeekPlan } from "./types";
 
 const FIELD_PATTERN = /^-\s*([^:：]+)\s*[:：]\s*(.*)$/;
 
@@ -68,6 +68,53 @@ function splitHeadingBlocks(section: string): Array<{ heading: string; body: str
   return blocks;
 }
 
+function splitHeadingBlocksByLevel(section: string, level: number): Array<{ heading: string; body: string }> {
+  const marker = "#".repeat(level);
+  const nextHeading = new RegExp(`^#{1,${level}}\\s+`);
+  const lines = section.split(/\r?\n/);
+  const blocks: Array<{ heading: string; body: string }> = [];
+  let current: { heading: string; bodyLines: string[] } | null = null;
+
+  for (const line of lines) {
+    if (line.startsWith(`${marker} `)) {
+      if (current) {
+        blocks.push({
+          heading: current.heading,
+          body: current.bodyLines.join("\n").trim(),
+        });
+      }
+
+      current = {
+        heading: line.replace(new RegExp(`^${marker}\\s+`), "").trim(),
+        bodyLines: [],
+      };
+      continue;
+    }
+
+    if (current) {
+      if (nextHeading.test(line) && !line.startsWith(`${marker} `)) {
+        blocks.push({
+          heading: current.heading,
+          body: current.bodyLines.join("\n").trim(),
+        });
+        current = null;
+        continue;
+      }
+
+      current.bodyLines.push(line);
+    }
+  }
+
+  if (current) {
+    blocks.push({
+      heading: current.heading,
+      body: current.bodyLines.join("\n").trim(),
+    });
+  }
+
+  return blocks;
+}
+
 function parseFields(body: string): Record<string, string> {
   return body.split(/\r?\n/).reduce<Record<string, string>>((fields, line) => {
     const match = line.match(FIELD_PATTERN);
@@ -104,18 +151,68 @@ function parseTasks(section: string, weekId: string): TaskItem[] {
   });
 }
 
+function looksLikeDateHeading(value: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value);
+}
+
+function normalizeDateFromLegacyHeading(value: string): { date: string; updatedAt: string } {
+  const match = value.match(/^(\d{4}-\d{2}-\d{2})(?:\s+(\d{2}:\d{2}))?/);
+  return {
+    date: match?.[1] ?? "",
+    updatedAt: match?.[2] ?? "",
+  };
+}
+
+function statusKey(fields: Record<string, string>, date: string, fallback: string): string {
+  return fields["状态键"] ?? fields["采集键"] ?? `${date}:${slugify(fields["关联事项"] ?? fallback)}`;
+}
+
 function parseSnapshots(section: string, weekId: string): StatusSnapshot[] {
   if (!section || section.includes("暂无记录")) {
     return [];
   }
 
+  const dayBlocks = splitHeadingBlocksByLevel(section, 3).filter((block) => looksLikeDateHeading(block.heading));
+
+  if (dayBlocks.length > 0) {
+    return dayBlocks.flatMap((dayBlock) =>
+      splitHeadingBlocksByLevel(dayBlock.body, 4)
+        .filter((block) => block.heading !== "当日总结")
+        .map((block, index) => {
+          const fields = parseFields(block.body);
+          const relatedItem = fields["关联事项"] ?? fields["事项"] ?? cleanNumberedTitle(block.heading);
+          const updatedAt = fields["更新时间"] ?? "";
+          const title = updatedAt ? `${dayBlock.heading} ${updatedAt} - ${cleanNumberedTitle(block.heading)}` : `${dayBlock.heading} - ${cleanNumberedTitle(block.heading)}`;
+
+          return {
+            id: `${weekId}-snapshot-${statusKey(fields, dayBlock.heading, block.heading)}`,
+            title,
+            date: dayBlock.heading,
+            updatedAt,
+            relatedItem,
+            currentProgress: fields["当前进展"] ?? "",
+            completed: fields["已完成什么"] ?? "",
+            confirmed: fields["已确定什么"] ?? "",
+            blockedBy: fields["卡在哪里"] ?? "",
+            nextStep: fields["下一步"] ?? "",
+            recoveryHint: fields["状态恢复提示"] ?? "",
+            rawInput: fields["原始输入"] ?? "",
+            rawFields: fields,
+          };
+        }),
+    );
+  }
+
   return splitHeadingBlocks(section).map((block, index) => {
     const fields = parseFields(block.body);
     const relatedItem = fields["关联事项"] ?? fields["事项"] ?? cleanNumberedTitle(block.heading);
+    const { date, updatedAt } = normalizeDateFromLegacyHeading(block.heading);
 
     return {
       id: `${weekId}-snapshot-${index + 1}-${slugify(relatedItem)}`,
       title: cleanNumberedTitle(block.heading),
+      date,
+      updatedAt,
       relatedItem,
       currentProgress: fields["当前进展"] ?? "",
       completed: fields["已完成什么"] ?? "",
@@ -127,6 +224,30 @@ function parseSnapshots(section: string, weekId: string): StatusSnapshot[] {
       rawFields: fields,
     };
   });
+}
+
+function parseDailySummaries(section: string, weekId: string): DailySummary[] {
+  if (!section || section.includes("暂无记录")) {
+    return [];
+  }
+
+  return splitHeadingBlocksByLevel(section, 3)
+    .filter((block) => looksLikeDateHeading(block.heading))
+    .flatMap((dayBlock) =>
+      splitHeadingBlocksByLevel(dayBlock.body, 4)
+        .filter((block) => block.heading === "当日总结")
+        .map((block) => {
+          const fields = parseFields(block.body);
+
+          return {
+            id: `${weekId}-daily-summary-${dayBlock.heading}`,
+            date: dayBlock.heading,
+            status: fields["当前状态"] ?? "暂无总结",
+            content: fields["总结内容"] ?? "",
+            rawFields: fields,
+          };
+        }),
+    );
 }
 
 export function parseWeekPlan(path: string, markdown: string): WeekPlan {
@@ -141,6 +262,7 @@ export function parseWeekPlan(path: string, markdown: string): WeekPlan {
     timeRange,
     tasks: parseTasks(taskSection, weekId),
     snapshots: parseSnapshots(snapshotSection, weekId),
+    dailySummaries: parseDailySummaries(snapshotSection, weekId),
     rawMarkdown: markdown,
   };
 }

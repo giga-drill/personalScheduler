@@ -15,6 +15,8 @@ export interface TaskItem {
 export interface StatusSnapshot {
   id: string;
   title: string;
+  date: string;
+  updatedAt: string;
   relatedItem: string;
   currentProgress: string;
   completed: string;
@@ -26,12 +28,21 @@ export interface StatusSnapshot {
   rawFields: Record<string, string>;
 }
 
+export interface DailySummary {
+  id: string;
+  date: string;
+  status: string;
+  content: string;
+  rawFields: Record<string, string>;
+}
+
 export interface WeekPlan {
   id: string;
   path: string;
   timeRange: string;
   tasks: TaskItem[];
   snapshots: StatusSnapshot[];
+  dailySummaries: DailySummary[];
   rawMarkdown: string;
 }
 
