@@ -80,6 +80,37 @@ p {
   line-height: 1.1;
 }
 
+.topbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.segmented-control {
+  display: inline-grid;
+  grid-template-columns: repeat(2, minmax(44px, 1fr));
+  min-height: 42px;
+  padding: 3px;
+  border: 1px solid #ccd3d1;
+  border-radius: 8px;
+  background: #fffdfa;
+}
+
+.segmented-control button {
+  border: 0;
+  border-radius: 6px;
+  color: #566267;
+  background: transparent;
+  font-weight: 900;
+  cursor: pointer;
+}
+
+.segmented-control button.active {
+  color: #fffdfa;
+  background: #1f5f5b;
+}
+
 .week-switcher {
   display: flex;
   min-height: 42px;
@@ -103,6 +134,10 @@ p {
   color: #172124;
   background: transparent;
   font-weight: 800;
+}
+
+.day-switcher select {
+  min-width: 132px;
 }
 
 .week-summary {
@@ -212,6 +247,50 @@ p {
 .mainline-list {
   display: grid;
   gap: 18px;
+}
+
+.day-status-board {
+  min-width: 0;
+}
+
+.day-status-list {
+  display: grid;
+  gap: 12px;
+}
+
+.day-status-card {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid #d5dcd9;
+  border-radius: 8px;
+  background: #fffdfa;
+  box-shadow: 0 1px 0 rgba(23, 33, 36, 0.05);
+}
+
+.snapshot-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.snapshot-card-head span {
+  color: #7b6a4d;
+  font-size: 0.76rem;
+  font-weight: 900;
+}
+
+.snapshot-card-head h3 {
+  margin-top: 3px;
+  color: #172124;
+  font-size: 1rem;
+  line-height: 1.38;
+}
+
+.day-status-card > p {
+  color: #556268;
+  line-height: 1.55;
 }
 
 .mainline-section {
@@ -393,6 +472,10 @@ p {
   font-weight: 900;
 }
 
+.compact-next {
+  margin-top: 2px;
+}
+
 .inline-empty {
   padding: 14px;
   border: 1px dashed #cfd5d2;
@@ -564,8 +647,18 @@ p {
     flex-direction: column;
   }
 
+  .topbar-actions {
+    justify-content: stretch;
+  }
+
+  .segmented-control,
   .week-switcher {
     justify-content: space-between;
+  }
+
+  .week-switcher,
+  .day-switcher {
+    width: 100%;
   }
 
   .week-summary {

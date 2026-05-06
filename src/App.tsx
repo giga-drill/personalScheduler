@@ -14,7 +14,9 @@ import {
   Sparkles,
 } from "lucide-react";
 import { getDefaultWeekId, weekPlans } from "./planData";
-import type { GroupedTask, MainlineDefinition, MainlineId, TaskItem } from "./types";
+import type { DailySummary, GroupedTask, MainlineDefinition, MainlineId, StatusSnapshot, TaskItem } from "./types";
+
+type ViewMode = "week" | "day";
 
 const MAINLINES: Record<MainlineId, MainlineDefinition> = {
   "ai-execution": {
@@ -96,6 +98,39 @@ function groupTasks(tasks: TaskItem[]): GroupedTask[] {
   return groups.filter((group) => group.tasks.length > 0 || group.mainline.id !== "unclassified");
 }
 
+function getAvailableDays(snapshots: StatusSnapshot[], summaries: Array<{ date: string }>): string[] {
+  const days = new Set<string>();
+
+  snapshots.forEach((snapshot) => {
+    if (snapshot.date) days.add(snapshot.date);
+  });
+
+  summaries.forEach((summary) => {
+    if (summary.date) days.add(summary.date);
+  });
+
+  return Array.from(days).sort((left, right) => right.localeCompare(left));
+}
+
+function hasGeneratedDailySummary(summary?: DailySummary): boolean {
+  if (!summary) {
+    return false;
+  }
+
+  const emptyValues = new Set(["", "暂无总结", "待生成", "待补充"]);
+  const content = summary.content.trim();
+  const status = summary.status.trim();
+
+  return !emptyValues.has(content) || !emptyValues.has(status);
+}
+
+function compareSnapshotsByRecency(left: StatusSnapshot, right: StatusSnapshot): number {
+  const leftKey = `${left.date} ${left.updatedAt}`;
+  const rightKey = `${right.date} ${right.updatedAt}`;
+
+  return rightKey.localeCompare(leftKey) || right.title.localeCompare(left.title);
+}
+
 function StatusBadge({ status }: { status: string }) {
   const meta = statusMeta[status as keyof typeof statusMeta] ?? {
     className: "status-unknown",
@@ -113,14 +148,29 @@ function StatusBadge({ status }: { status: string }) {
 
 function App() {
   const [selectedWeekId, setSelectedWeekId] = useState(getDefaultWeekId(weekPlans));
+  const [viewMode, setViewMode] = useState<ViewMode>("week");
+  const [selectedDay, setSelectedDay] = useState("");
   const selectedWeek = weekPlans.find((plan) => plan.id === selectedWeekId) ?? weekPlans.at(-1);
   const groupedTasks = useMemo(() => groupTasks(selectedWeek?.tasks ?? []), [selectedWeek]);
-  const latestSnapshots = selectedWeek
-    ? [...selectedWeek.snapshots].sort((left, right) => right.title.localeCompare(left.title)).slice(0, 3)
-    : [];
+  const availableDays = useMemo(
+    () => getAvailableDays(selectedWeek?.snapshots ?? [], selectedWeek?.dailySummaries ?? []),
+    [selectedWeek],
+  );
+  const currentDay = selectedDay && availableDays.includes(selectedDay) ? selectedDay : availableDays[0] ?? "";
+  const scopedSnapshots =
+    viewMode === "day" && currentDay
+      ? (selectedWeek?.snapshots ?? []).filter((snapshot) => snapshot.date === currentDay)
+      : (selectedWeek?.snapshots ?? []);
+  const visibleSnapshots = [...scopedSnapshots].sort(compareSnapshotsByRecency);
+  const latestSnapshots = visibleSnapshots.slice(0, viewMode === "day" ? visibleSnapshots.length : 3);
   const latestDailySummary = selectedWeek
     ? [...selectedWeek.dailySummaries].sort((left, right) => right.date.localeCompare(left.date)).at(0)
     : undefined;
+  const visibleDailySummary =
+    viewMode === "day" && currentDay
+      ? selectedWeek?.dailySummaries.find((summary) => summary.date === currentDay)
+      : latestDailySummary;
+  const isDailySummaryGenerated = hasGeneratedDailySummary(visibleDailySummary);
 
   if (!selectedWeek) {
     return (
@@ -147,24 +197,60 @@ function App() {
           </div>
         </div>
 
-        <label className="week-switcher">
-          <CalendarDays size={17} aria-hidden="true" />
-          <span>周视图</span>
-          <select value={selectedWeek.id} onChange={(event) => setSelectedWeekId(event.target.value)}>
-            {weekPlans.map((plan) => (
-              <option key={plan.id} value={plan.id}>
-                {plan.id}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="topbar-actions">
+          <div className="segmented-control" aria-label="视图切换">
+            <button
+              type="button"
+              className={viewMode === "week" ? "active" : ""}
+              onClick={() => setViewMode("week")}
+            >
+              周
+            </button>
+            <button
+              type="button"
+              className={viewMode === "day" ? "active" : ""}
+              onClick={() => setViewMode("day")}
+            >
+              日
+            </button>
+          </div>
+
+          <label className="week-switcher">
+            <CalendarDays size={17} aria-hidden="true" />
+            <span>周视图</span>
+            <select value={selectedWeek.id} onChange={(event) => setSelectedWeekId(event.target.value)}>
+              {weekPlans.map((plan) => (
+                <option key={plan.id} value={plan.id}>
+                  {plan.id}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          {viewMode === "day" ? (
+            <label className="week-switcher day-switcher">
+              <span>天视图</span>
+              <select value={currentDay} onChange={(event) => setSelectedDay(event.target.value)}>
+                {availableDays.length > 0 ? (
+                  availableDays.map((day) => (
+                    <option key={day} value={day}>
+                      {day}
+                    </option>
+                  ))
+                ) : (
+                  <option value="">暂无日期</option>
+                )}
+              </select>
+            </label>
+          ) : null}
+        </div>
       </header>
 
-      <section className="week-summary" aria-label="本周概览">
+      <section className="week-summary" aria-label={viewMode === "day" ? "当天概览" : "本周概览"}>
         <div className="summary-copy">
-          <p className="eyebrow">当前周</p>
-          <h2>{selectedWeek.id}</h2>
-          <p>{selectedWeek.timeRange}</p>
+          <p className="eyebrow">{viewMode === "day" ? "当前日" : "当前周"}</p>
+          <h2>{viewMode === "day" ? currentDay || "暂无日期" : selectedWeek.id}</h2>
+          <p>{viewMode === "day" ? `${selectedWeek.id} / ${selectedWeek.timeRange}` : selectedWeek.timeRange}</p>
         </div>
 
         <div className="metric-grid">
@@ -175,68 +261,108 @@ function App() {
           </div>
           <div className="metric-card">
             <Layers3 size={18} aria-hidden="true" />
-            <span>主线分组</span>
-            <strong>{groupedTasks.filter((group) => group.tasks.length > 0).length}</strong>
+            <span>{viewMode === "day" ? "当天状态" : "主线分组"}</span>
+            <strong>{viewMode === "day" ? visibleSnapshots.length : groupedTasks.filter((group) => group.tasks.length > 0).length}</strong>
           </div>
           <div className="metric-card">
             <Sparkles size={18} aria-hidden="true" />
-            <span>状态记录</span>
-            <strong>{selectedWeek.snapshots.length}</strong>
+            <span>{viewMode === "day" ? "当日总结" : "状态记录"}</span>
+            <strong>{viewMode === "day" ? (isDailySummaryGenerated ? "已生成" : "待生成") : selectedWeek.snapshots.length}</strong>
           </div>
         </div>
       </section>
 
       <div className="dashboard-grid">
-        <section className="mainline-map" aria-labelledby="mainline-map-title">
-          <div className="section-heading">
-            <div>
-              <p className="eyebrow">主线地图</p>
-              <h2 id="mainline-map-title">当前进程分布</h2>
+        {viewMode === "week" ? (
+          <section className="mainline-map" aria-labelledby="mainline-map-title">
+            <div className="section-heading">
+              <div>
+                <p className="eyebrow">主线地图</p>
+                <h2 id="mainline-map-title">当前进程分布</h2>
+              </div>
+              <span className="quiet-pill">{selectedWeek.tasks.length} 个事项</span>
             </div>
-            <span className="quiet-pill">{selectedWeek.tasks.length} 个事项</span>
-          </div>
 
-          <div className="mainline-list">
-            {groupedTasks.map((group) => (
-              <section key={group.mainline.id} className={`mainline-section ${group.mainline.id}`}>
-                <div className="mainline-header">
-                  <span className="mainline-marker">{group.mainline.marker}</span>
-                  <div>
-                    <h3>{group.mainline.title}</h3>
-                    <p>{group.mainline.subtitle}</p>
+            <div className="mainline-list">
+              {groupedTasks.map((group) => (
+                <section key={group.mainline.id} className={`mainline-section ${group.mainline.id}`}>
+                  <div className="mainline-header">
+                    <span className="mainline-marker">{group.mainline.marker}</span>
+                    <div>
+                      <h3>{group.mainline.title}</h3>
+                      <p>{group.mainline.subtitle}</p>
+                    </div>
+                    <strong>{group.tasks.length}</strong>
                   </div>
-                  <strong>{group.tasks.length}</strong>
-                </div>
 
-                {group.tasks.length > 0 ? (
-                  <div className="task-stack">
-                    {group.tasks.map((task) => (
-                      <article key={task.id} className="task-card">
-                        <div className="task-card-head">
-                          <h4>{task.title}</h4>
-                          <StatusBadge status={task.status} />
-                        </div>
-                        <div className="tag-row">
-                          {getTaskTags(task).map((tag) => (
-                            <span key={tag} className="tag-chip">
-                              {tag}
-                            </span>
-                          ))}
-                        </div>
-                        <p className="next-step">
-                          <span>下一步</span>
-                          {task.nextStep}
-                        </p>
-                      </article>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="inline-empty">本周暂无归入这条主线的事项。</p>
-                )}
-              </section>
-            ))}
-          </div>
-        </section>
+                  {group.tasks.length > 0 ? (
+                    <div className="task-stack">
+                      {group.tasks.map((task) => (
+                        <article key={task.id} className="task-card">
+                          <div className="task-card-head">
+                            <h4>{task.title}</h4>
+                            <StatusBadge status={task.status} />
+                          </div>
+                          <div className="tag-row">
+                            {getTaskTags(task).map((tag) => (
+                              <span key={tag} className="tag-chip">
+                                {tag}
+                              </span>
+                            ))}
+                          </div>
+                          <p className="next-step">
+                            <span>下一步</span>
+                            {task.nextStep}
+                          </p>
+                        </article>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="inline-empty">本周暂无归入这条主线的事项。</p>
+                  )}
+                </section>
+              ))}
+            </div>
+          </section>
+        ) : (
+          <section className="day-status-board" aria-labelledby="day-status-title">
+            <div className="section-heading">
+              <div>
+                <p className="eyebrow">天视图</p>
+                <h2 id="day-status-title">{currentDay || "暂无日期"} 的状态</h2>
+              </div>
+              <span className="quiet-pill">{visibleSnapshots.length} 个状态</span>
+            </div>
+
+            {visibleSnapshots.length > 0 ? (
+              <div className="day-status-list">
+                {visibleSnapshots.map((snapshot) => (
+                  <article key={snapshot.id} className="day-status-card">
+                    <div className="snapshot-card-head">
+                      <div>
+                        <span>{snapshot.updatedAt || snapshot.date}</span>
+                        <h3>{snapshot.relatedItem}</h3>
+                      </div>
+                    </div>
+                    <p>{snapshot.currentProgress || snapshot.recoveryHint || snapshot.nextStep}</p>
+                    {snapshot.nextStep ? (
+                      <p className="next-step compact-next">
+                        <span>下一步</span>
+                        {snapshot.nextStep}
+                      </p>
+                    ) : null}
+                  </article>
+                ))}
+              </div>
+            ) : (
+              <div className="empty-state">
+                <PauseCircle size={24} aria-hidden="true" />
+                <h3>当天暂无状态</h3>
+                <p>保存进展后会显示在这里。</p>
+              </div>
+            )}
+          </section>
+        )}
 
         <aside className="side-rail" aria-label="本周待办和状态">
           <section className="rail-panel">
@@ -260,7 +386,7 @@ function App() {
             <div className="section-heading compact">
               <div>
                 <p className="eyebrow">状态恢复</p>
-                <h2>最新状态记录</h2>
+                <h2>{viewMode === "day" ? "当天状态记录" : "最新状态记录"}</h2>
               </div>
             </div>
 
@@ -290,10 +416,10 @@ function App() {
               </div>
             </div>
 
-            {latestDailySummary ? (
+            {visibleDailySummary ? (
               <article className="daily-summary">
-                <span>{latestDailySummary.date}</span>
-                <p>{latestDailySummary.content || latestDailySummary.status}</p>
+                <span>{visibleDailySummary.date}</span>
+                <p>{visibleDailySummary.content || visibleDailySummary.status}</p>
               </article>
             ) : (
               <div className="empty-state compact-empty">
