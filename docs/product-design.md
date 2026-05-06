@@ -22,19 +22,37 @@ Personal Scheduler 是上层产品，下面包含四类能力:
 - 主线计划: 记录「要做什么」，并把事项挂回长期主线
 - 状态保存: 记录「做到了什么状态」，帮助之后快速恢复上下文
 - Progress Collector: 从本地 Codex 会话日志里采集当天或本周的实际进展证据
-- Daily Summary: 基于采集结果和状态记录生成当日进展总结
+- State Summarizer: 由 LLM 把采集证据整理成真正可读的项目状态
+- Daily Summary: 基于采集结果和状态总结生成当日进展总结
 
-Collector 和 Daily Summary 都是 Personal Scheduler 的子功能。工程实现上，它们应该保持清楚边界: Collector 只负责事实采集，Daily Summary 只负责总结，状态保存只负责写入可恢复的进程状态。
+Collector、State Summarizer 和 Daily Summary 都是 Personal Scheduler 的子功能。工程实现上，它们应该保持清楚边界: Collector 只负责事实采集，State Summarizer 负责 LLM 状态理解，Daily Summary 负责当日聚合，状态保存只负责写入可恢复的进程状态。
 
 推荐调用关系:
 
 ```text
 Codex session logs
   -> Progress Collector
+  -> State Summarizer
   -> 状态保存 / Daily Summary / 周总结 / 自媒体素材提取
 ```
 
-不要让 Daily Summary 成为 Collector 的宿主。Collector 应该作为更底层的公共能力，被 Daily Summary 和 Personal Scheduler 的状态保存流程共同复用。
+不要让 Daily Summary 成为 Collector 的宿主。Collector 应该作为更底层的公共能力，被 State Summarizer、Daily Summary 和 Personal Scheduler 的状态保存流程共同复用。
+
+工程目录归属:
+
+```text
+/Users/mac/projs/personalScheduler
+  上层产品、前端、周计划、状态写入规则
+
+/Users/mac/projs/codex-progress-collector
+  底层证据采集 skill
+
+/Users/mac/projs/codex-state-summarizer
+  LLM 状态总结 skill
+
+/Users/mac/projs/daily-summary-skill
+  当日总结 orchestration skill
+```
 
 ## 核心原则
 
