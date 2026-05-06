@@ -115,7 +115,9 @@ function App() {
   const [selectedWeekId, setSelectedWeekId] = useState(getDefaultWeekId(weekPlans));
   const selectedWeek = weekPlans.find((plan) => plan.id === selectedWeekId) ?? weekPlans.at(-1);
   const groupedTasks = useMemo(() => groupTasks(selectedWeek?.tasks ?? []), [selectedWeek]);
-  const latestSnapshots = selectedWeek?.snapshots.slice(-3).reverse() ?? [];
+  const latestSnapshots = selectedWeek
+    ? [...selectedWeek.snapshots].sort((left, right) => right.title.localeCompare(left.title)).slice(0, 3)
+    : [];
 
   if (!selectedWeek) {
     return (
