@@ -28,11 +28,25 @@ export interface StatusSnapshot {
   rawFields: Record<string, string>;
 }
 
+export interface DayStart {
+  id: string;
+  date: string;
+  project: string;
+  relatedItem: string;
+  startTime: string;
+  startState: string;
+  expectedProgress: string;
+  statusKey: string;
+  rawFields: Record<string, string>;
+}
+
 export interface DailySummary {
   id: string;
   date: string;
   status: string;
+  scope: string;
   content: string;
+  nextItems: string;
   rawFields: Record<string, string>;
 }
 
@@ -42,6 +56,7 @@ export interface WeekPlan {
   timeRange: string;
   tasks: TaskItem[];
   snapshots: StatusSnapshot[];
+  dayStarts: DayStart[];
   dailySummaries: DailySummary[];
   rawMarkdown: string;
 }

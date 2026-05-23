@@ -1,8 +1,9 @@
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState, type ReactNode } from "react";
 import {
   AlertCircle,
   CalendarDays,
   CheckCircle2,
+  ChevronRight,
   CircleDashed,
   ClipboardList,
   Compass,
@@ -14,7 +15,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { getDefaultWeekId, weekPlans } from "./planData";
-import type { DailySummary, GroupedTask, MainlineDefinition, MainlineId, StatusSnapshot, TaskItem } from "./types";
+import type { DailySummary, DayStart, GroupedTask, MainlineDefinition, MainlineId, StatusSnapshot, TaskItem } from "./types";
 
 type ViewMode = "week" | "day";
 
@@ -98,7 +99,7 @@ function groupTasks(tasks: TaskItem[]): GroupedTask[] {
   return groups.filter((group) => group.tasks.length > 0 || group.mainline.id !== "unclassified");
 }
 
-function getAvailableDays(snapshots: StatusSnapshot[], summaries: Array<{ date: string }>): string[] {
+function getAvailableDays(snapshots: StatusSnapshot[], summaries: Array<{ date: string }>, starts: Array<{ date: string }>): string[] {
   const days = new Set<string>();
 
   snapshots.forEach((snapshot) => {
@@ -107,6 +108,10 @@ function getAvailableDays(snapshots: StatusSnapshot[], summaries: Array<{ date: 
 
   summaries.forEach((summary) => {
     if (summary.date) days.add(summary.date);
+  });
+
+  starts.forEach((start) => {
+    if (start.date) days.add(start.date);
   });
 
   return Array.from(days).sort((left, right) => right.localeCompare(left));
@@ -131,6 +136,67 @@ function compareSnapshotsByRecency(left: StatusSnapshot, right: StatusSnapshot):
   return rightKey.localeCompare(leftKey) || right.title.localeCompare(left.title);
 }
 
+function compareStartsByTime(left: DayStart, right: DayStart): number {
+  return left.startTime.localeCompare(right.startTime) || left.project.localeCompare(right.project);
+}
+
+function renderInlineMarkdown(text: string): ReactNode[] {
+  return text.split(/(`[^`]+`|\*\*[^*]+\*\*)/g).map((part, index) => {
+    if (part.startsWith("`") && part.endsWith("`")) {
+      return <code key={index}>{part.slice(1, -1)}</code>;
+    }
+
+    if (part.startsWith("**") && part.endsWith("**")) {
+      return <strong key={index}>{part.slice(2, -2)}</strong>;
+    }
+
+    return <Fragment key={index}>{part}</Fragment>;
+  });
+}
+
+function MarkdownBlocks({ text }: { text: string }) {
+  const blocks: ReactNode[] = [];
+  const lines = text.split(/\r?\n/);
+  let listItems: string[] = [];
+
+  const flushList = () => {
+    if (!listItems.length) {
+      return;
+    }
+
+    blocks.push(
+      <ul key={`list-${blocks.length}`}>
+        {listItems.map((item, index) => (
+          <li key={`${item}-${index}`}>{renderInlineMarkdown(item)}</li>
+        ))}
+      </ul>,
+    );
+    listItems = [];
+  };
+
+  lines.forEach((line, index) => {
+    const trimmed = line.trim();
+
+    if (!trimmed) {
+      flushList();
+      return;
+    }
+
+    const listMatch = trimmed.match(/^[-*]\s+(.+)$/);
+    if (listMatch) {
+      listItems.push(listMatch[1]);
+      return;
+    }
+
+    flushList();
+    blocks.push(<p key={`paragraph-${index}`}>{renderInlineMarkdown(trimmed)}</p>);
+  });
+
+  flushList();
+
+  return <>{blocks}</>;
+}
+
 function StatusBadge({ status }: { status: string }) {
   const meta = statusMeta[status as keyof typeof statusMeta] ?? {
     className: "status-unknown",
@@ -153,10 +219,14 @@ function App() {
   const selectedWeek = weekPlans.find((plan) => plan.id === selectedWeekId) ?? weekPlans.at(-1);
   const groupedTasks = useMemo(() => groupTasks(selectedWeek?.tasks ?? []), [selectedWeek]);
   const availableDays = useMemo(
-    () => getAvailableDays(selectedWeek?.snapshots ?? [], selectedWeek?.dailySummaries ?? []),
+    () => getAvailableDays(selectedWeek?.snapshots ?? [], selectedWeek?.dailySummaries ?? [], selectedWeek?.dayStarts ?? []),
     [selectedWeek],
   );
   const currentDay = selectedDay && availableDays.includes(selectedDay) ? selectedDay : availableDays[0] ?? "";
+  const dayStarts =
+    viewMode === "day" && currentDay
+      ? [...(selectedWeek?.dayStarts ?? [])].filter((start) => start.date === currentDay).sort(compareStartsByTime)
+      : [];
   const scopedSnapshots =
     viewMode === "day" && currentDay
       ? (selectedWeek?.snapshots ?? []).filter((snapshot) => snapshot.date === currentDay)
@@ -334,8 +404,34 @@ function App() {
               <span className="quiet-pill">{visibleSnapshots.length} 个状态</span>
             </div>
 
-            {visibleSnapshots.length > 0 ? (
+            {visibleSnapshots.length > 0 || dayStarts.length > 0 ? (
               <div className="day-status-list">
+                {dayStarts.length > 0 ? (
+                  <section className="day-start-panel" aria-label="当日起点">
+                    <div className="subsection-heading">
+                      <p className="eyebrow">当日起点</p>
+                      <span>{dayStarts.length} 个起点</span>
+                    </div>
+                    <div className="day-start-list">
+                      {dayStarts.map((start) => (
+                        <article key={start.id} className="day-start-card">
+                          <div>
+                            <span>{start.startTime || "开始时"}</span>
+                            <h3>{start.project}</h3>
+                          </div>
+                          <p>{start.startState}</p>
+                          {start.expectedProgress ? (
+                            <p className="expected-progress">
+                              <span>预期推进</span>
+                              {start.expectedProgress}
+                            </p>
+                          ) : null}
+                        </article>
+                      ))}
+                    </div>
+                  </section>
+                ) : null}
+
                 {visibleSnapshots.map((snapshot) => (
                   <article key={snapshot.id} className="day-status-card">
                     <div className="snapshot-card-head">
@@ -365,13 +461,15 @@ function App() {
         )}
 
         <aside className="side-rail" aria-label="本周待办和状态">
-          <section className="rail-panel">
-            <div className="section-heading compact">
-              <div>
-                <p className="eyebrow">当前待办</p>
-                <h2>下一步清单</h2>
-              </div>
-            </div>
+          <details className="rail-panel collapsible-panel">
+            <summary className="collapsible-summary">
+              <span className="summary-title-group">
+                <span className="eyebrow">当前待办</span>
+                <span className="summary-title">下一步清单</span>
+              </span>
+              <span className="quiet-pill">{activeNextSteps.length} 项</span>
+              <ChevronRight className="collapse-icon" size={18} aria-hidden="true" />
+            </summary>
             <ol className="next-list">
               {activeNextSteps.map((task) => (
                 <li key={task.id}>
@@ -380,15 +478,17 @@ function App() {
                 </li>
               ))}
             </ol>
-          </section>
+          </details>
 
-          <section className="rail-panel">
-            <div className="section-heading compact">
-              <div>
-                <p className="eyebrow">状态恢复</p>
-                <h2>{viewMode === "day" ? "当天状态记录" : "最新状态记录"}</h2>
-              </div>
-            </div>
+          <details className="rail-panel collapsible-panel">
+            <summary className="collapsible-summary">
+              <span className="summary-title-group">
+                <span className="eyebrow">状态恢复</span>
+                <span className="summary-title">{viewMode === "day" ? "当天状态记录" : "最新状态记录"}</span>
+              </span>
+              <span className="quiet-pill">{latestSnapshots.length} 条</span>
+              <ChevronRight className="collapse-icon" size={18} aria-hidden="true" />
+            </summary>
 
             {latestSnapshots.length > 0 ? (
               <div className="snapshot-list">
@@ -406,7 +506,7 @@ function App() {
                 <p>等待下一次保存现场。</p>
               </div>
             )}
-          </section>
+          </details>
 
           <section className="rail-panel">
             <div className="section-heading compact">
@@ -419,7 +519,16 @@ function App() {
             {visibleDailySummary ? (
               <article className="daily-summary">
                 <span>{visibleDailySummary.date}</span>
-                <p>{visibleDailySummary.content || visibleDailySummary.status}</p>
+                {visibleDailySummary.scope ? <p className="summary-scope">{visibleDailySummary.scope}</p> : null}
+                <div className="summary-markdown">
+                  <MarkdownBlocks text={visibleDailySummary.content || visibleDailySummary.status} />
+                </div>
+                {visibleDailySummary.nextItems ? (
+                  <div className="summary-next">
+                    <h3>可接续事项</h3>
+                    <MarkdownBlocks text={visibleDailySummary.nextItems} />
+                  </div>
+                ) : null}
               </article>
             ) : (
               <div className="empty-state compact-empty">

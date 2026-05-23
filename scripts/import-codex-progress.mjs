@@ -5,6 +5,7 @@ import { basename, join } from "node:path";
 
 const collectorScript = "/Users/mac/.codex/skills/codex-progress-collector/scripts/extract_codex_progress.py";
 const statusHeading = "## 本周做到了什么状态";
+const personalSchedulerPath = "/Users/mac/projs/personalScheduler";
 
 function parseArgs(argv) {
   const args = {
@@ -107,6 +108,36 @@ function projectAliases(project) {
   return aliases;
 }
 
+function isPersonalScheduler(project) {
+  return projectAliases(project).has("personalscheduler");
+}
+
+function displayCwd(cwd, task) {
+  if (isPersonalScheduler(task.project) && normalize(cwd).includes("usersmacprojsdailyschedule")) {
+    return personalSchedulerPath;
+  }
+
+  return cwd || "";
+}
+
+function displaySourceProject(session, task) {
+  if (isPersonalScheduler(task.project)) {
+    return "Personal Scheduler";
+  }
+
+  return session.project || basename(session.cwd || "");
+}
+
+function normalizeSnapshotText(text, task) {
+  if (!isPersonalScheduler(task.project)) {
+    return text;
+  }
+
+  return String(text || "")
+    .replaceAll("/Users/mac/projs/dailySchedule", personalSchedulerPath)
+    .replace(/\bdailySchedule\b/g, "Personal Scheduler");
+}
+
 function matchTask(session, tasks) {
   const sessionValues = [
     session.project,
@@ -158,11 +189,12 @@ function formatSnapshot(session, task, date) {
   const latest = latestMessage(session);
   const latestUserLooksSubstantive = latest?.kind === "user" && compact(latest.text, 320).length >= 40;
   const progressSummary = compact(session.progress?.progress_summary || session.progress?.status_summary, 520);
-  const currentProgress =
+  const rawCurrentProgress =
     progressSummary ||
     (latestUserLooksSubstantive
       ? `最新请求: ${compact(latest.text, 320)}`
       : latestAssistant || latestUser || "已采集到目标日期内的 Codex 会话活动。");
+  const currentProgress = normalizeSnapshotText(rawCurrentProgress, task);
   const nextStep = compact(task.nextStep, 260) || "按当前事项计划继续推进。";
   const time = new Intl.DateTimeFormat("zh-CN", {
     timeZone: "Asia/Shanghai",
@@ -179,7 +211,7 @@ function formatSnapshot(session, task, date) {
     `- 更新时间: ${time}`,
     `- 当前进展: ${currentProgress}`,
     `- 下一步: ${nextStep}`,
-    `- 状态恢复提示: 来源项目 ${session.project || basename(session.cwd || "")}，会话 ${session.id}，cwd=${session.cwd}`,
+    `- 状态恢复提示: 来源项目 ${displaySourceProject(session, task)}，会话 ${session.id}，cwd=${displayCwd(session.cwd, task)}`,
     "- 采集来源: codex-progress-collector",
     `- 状态键: ${statusKey}`,
   ].join("\n");
